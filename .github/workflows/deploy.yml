@@ -1,0 +1,50 @@
+# Serverga yangilash: main ga o'zgarish tushganda (yoki qo'lda "Run workflow").
+# Kerakli maxfiy sozlama (Settings > Secrets and variables > Actions):
+#   VPS_SSH_KEY — serverga kirish uchun alohida kalit (private key)
+#   VPS_HOST    — server manzili (masalan 189.74.100.146)
+name: Serverga yangilash
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'web/**', 'deploy/**', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Yig'ish va testlar
+        run: bash deploy/build-package.sh
+      - name: SSH sozlash
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          test -n "$KEY" && test -n "$HOST" || { echo "VPS_SSH_KEY yoki VPS_HOST sozlanmagan"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/id_deploy\n  ServerAliveInterval 20\n' "$HOST" > ~/.ssh/config
+      - name: Boshqa xizmatlar holati (oldin)
+        run: ssh vps 'for s in nginx postgresql redis-server alifbo-bot zikr-bot duoo; do printf "%s=%s\n" $s "$(systemctl is-active $s 2>/dev/null)"; done' | tee before.txt
+      - name: Yuklash va o'rnatish (oldin baza zaxiralanadi)
+        run: |
+          scp dist/avtopark-web.tar.gz deploy/install.sh vps:/root/
+          ssh vps 'bash /root/install.sh /root/avtopark-web.tar.gz'
+      - name: Tekshirish
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          sleep 3
+          ssh vps 'systemctl is-active avtopark && curl -fsS http://127.0.0.1:8080/api/health'
+          ssh vps 'for s in nginx postgresql redis-server alifbo-bot zikr-bot duoo; do printf "%s=%s\n" $s "$(systemctl is-active $s 2>/dev/null)"; done' | tee after.txt
+          diff before.txt after.txt && echo "Boshqa xizmatlar o'zgarmadi"

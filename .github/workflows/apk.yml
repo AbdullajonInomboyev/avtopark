@@ -1,0 +1,55 @@
+# Telefon ilovasi (APK): mobile/ o'zgarganda yoki qo'lda yig'iladi va Releases ga qo'yiladi.
+name: APK yig'ish
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Android loyihasini yaratish
+        run: |
+          flutter create --org uz.atx --project-name avtopark_mobile --platforms android .
+          git checkout -- lib/main.dart pubspec.yaml
+          rm -rf test
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
+          sed -i 's#android:label="avtopark_mobile"#android:label="Avtopark"\n        android:usesCleartextTraffic="true"#' $M
+          grep -n 'INTERNET\|usesCleartextTraffic\|android:label' $M
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons
+      - run: dart run flutter_native_splash:create
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+      - name: APK
+        run: |
+          flutter build apk --release --build-number ${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk Avtopark.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Avtopark-apk
+          path: mobile/Avtopark.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Avtopark APK ${{ github.run_number }}
+          files: mobile/Avtopark.apk
+          make_latest: true
