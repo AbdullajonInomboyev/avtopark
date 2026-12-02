@@ -18,7 +18,7 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -36,6 +36,12 @@ jobs:
           sed -i 's#android:label="avtopark_mobile"#android:label="Avtopark"\n        android:usesCleartextTraffic="true"#' $M
           grep -n 'INTERNET\|usesCleartextTraffic\|android:label' $M
       - run: flutter pub get
+      - name: Eski kutubxonalarni yangi Android vositalariga moslash
+        run: |
+          # Yangi AGP 'proguard-android.txt' ni qabul qilmaydi (flutter_inappwebview_android va boshqalar)
+          grep -rl "proguard-android.txt" ~/.pub-cache/hosted --include=build.gradle --include=build.gradle.kts \
+            | xargs -r sed -i 's/proguard-android\.txt/proguard-android-optimize.txt/g'
+          grep -rl "proguard-android-optimize.txt" ~/.pub-cache/hosted --include=build.gradle --include=build.gradle.kts || true
       - run: dart run flutter_launcher_icons
       - run: dart run flutter_native_splash:create
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
