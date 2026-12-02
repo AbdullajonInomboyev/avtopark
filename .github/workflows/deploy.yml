@@ -1,4 +1,5 @@
 # Serverga yangilash: main ga o'zgarish tushganda (yoki qo'lda "Run workflow").
+# Birinchi ishga tushirish: 2026-12-02
 # Kerakli maxfiy sozlama (Settings > Secrets and variables > Actions):
 #   VPS_SSH_KEY — serverga kirish uchun alohida kalit (private key)
 #   VPS_HOST    — server manzili (masalan 189.74.100.146)
