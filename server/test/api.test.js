@@ -253,3 +253,29 @@ test("oylik hisob: qo'lda yurgan km va sarf, guruh me'yori, farq", async () => {
   const res = await api('GET', '/api/reports/xlsx?kinds=monthly,districts,hududgaz&from=2026-09-01&to=2026-09-30', undefined, true);
   assert.equal(res.status, 200);
 });
+
+test("oylik km kiritilsa joriy spidometr ham oshadi", async () => {
+  section = '';
+  const { id } = await api('POST', '/api/vehicles/full', {
+    vehicle: { model: 'Isuzu NQR', plate: '50 266 KAA', grp: 'yukli', fuel1: 'metan', meter: 'km', start_date: '2026-10-01', start_odometer: 0, working: true },
+    norms: [{ fuel: 'metan', value: '24' }],
+  });
+  await api('POST', '/api/odometer', { date: '2026-10-31', items: [{ id, value: '2545' }] });
+  await api('PUT', '/api/usage', { vehicle_id: id, month: '2026-11-01', fuels: [{ fuel: 'metan', km: '1000', consumed: '' }] });
+  let st = await api('GET', '/api/reports/stats?from=2026-11-01&to=2026-11-30');
+  let vs = st.find((x) => x.vehicle.id === id);
+  assert.equal(vs.odoStart, 2545);
+  assert.equal(vs.odoEnd, 3545);
+  assert.equal(vs.distance, 1000);
+  // keyingi oy km kiritilmasa, spidometr farqi 0; kiritilsa yana qo'shiladi
+  await api('PUT', '/api/usage', { vehicle_id: id, month: '2026-12-01', fuels: [{ fuel: 'metan', km: '500', consumed: '' }] });
+  st = await api('GET', '/api/reports/stats?from=2026-12-01&to=2026-12-31');
+  vs = st.find((x) => x.vehicle.id === id);
+  assert.equal(vs.odoEnd, 4045);
+  // haqiqiy spidometr kiritilsa, u ustun turadi
+  await api('POST', '/api/odometer', { date: '2026-12-20', items: [{ id, value: '4200' }] });
+  st = await api('GET', '/api/reports/stats?from=2026-12-01&to=2026-12-31');
+  vs = st.find((x) => x.vehicle.id === id);
+  assert.equal(vs.odoEnd, 4200);
+  assert.equal(vs.distance, 500);
+});

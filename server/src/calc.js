@@ -89,9 +89,28 @@ export class FuelCalculator {
       if (r.date > d) continue;
       if (bestDate === null || r.date >= bestDate) { bestDate = r.date; best = r.value; }
     }
+    // Oy oxirida qo'lda kiritilgan yurgan km ham spidometrni oshiradi:
+    // oxirgi haqiqiy ko'rsatkichdan keyin boshlangan oylik yozuv bo'lsa, o'sha oy boshidagi ko'rsatkich + km.
+    const m = this._lastManualMonth(v, d, meter);
+    if (m && (bestDate === null || m.month > bestDate)) {
+      return this.odometerAt(v, addDays(m.month, -1), meter) + m.km;
+    }
     if (best !== null) return best;
     const start = meter === 1 ? v.start_odometer : v.start_odometer2;
     return start === 0 && first !== null ? first : start;
+  }
+
+  /// D sanasigacha boshlangan, km kiritilgan oxirgi oy (spidometr 1: hamma yoqilg'i km yig'indisi; 2: ikkinchi yoqilg'i).
+  _lastManualMonth(v, d, meter) {
+    const byMonth = new Map();
+    for (const u of this.usage.get(v.id) || []) {
+      if (u.km == null || u.month > d) continue;
+      if (meter === 2 && u.fuel !== v.fuel2) continue;
+      byMonth.set(u.month, (byMonth.get(u.month) || 0) + u.km);
+    }
+    let last = null;
+    for (const [month, km] of byMonth) if (!last || month > last.month) last = { month, km };
+    return last;
   }
 
   /// D sanasida amal qiladigan me'yor.
