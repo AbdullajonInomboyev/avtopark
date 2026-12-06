@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get, post, put, del } from '../api.js';
 import { useApp } from '../App.jsx';
@@ -58,6 +58,22 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
   const byName = useMemo(() => new Map(list.map((i) => [norm(i.name), i])), [list]);
   const byId = useMemo(() => new Map(list.map((i) => [String(i.id), i])), [list]);
   const parts = [...new Set(meta.rules.map((r) => r.part))];
+  // Chiqimda mahsulotga qarab servis qismi o'zi tanlanadi (moy -> Motor moyi, shina -> Shina...), foydalanuvchi o'zgartirishi mumkin
+  const [partTouched, setPartTouched] = useState(false);
+  const guessPart = (it) => {
+    if (!it) return '';
+    const n = norm(it.name);
+    const find = (re) => parts.find((p) => re.test(norm(p))) || '';
+    if (/antifri|антифри|tosol|тосол/.test(n)) return find(/antifri/);
+    if (it.category === 'akkumulyator' || /akkum|аккум/.test(n)) return find(/akkum/);
+    if (it.category === 'shina' || /shina|шина|pokrishka|покрышка/.test(n)) return find(/^shina$/);
+    if (it.category === 'moy' || /moy|мой|масло/.test(n)) return find(/motor moy/);
+    return '';
+  };
+  const suggested = !isIn ? lines.map((l) => guessPart(byId.get(l.item_id))).find(Boolean) || '' : '';
+  useEffect(() => {
+    if (!partTouched && f.vehicle_id) setF((s) => (s.service_part === suggested ? s : { ...s, service_part: suggested }));
+  }, [suggested, partTouched, f.vehicle_id]);
 
   const setLine = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const onName = (i, name) => {
@@ -104,7 +120,7 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
         {!isIn && <Field label={t('vehicle_opt')}><VehicleSelect vehicles={meta.vehicles} value={f.vehicle_id} onChange={set('vehicle_id')} /></Field>}
         {!isIn && f.vehicle_id && (
           <Field label={t('service_part_opt')} hint={t('service_part_hint')} className="span2">
-            <Select value={f.service_part} onChange={set('service_part')} placeholder={t('no')} options={parts.map((p) => ({ value: p, label: p }))} />
+            <Select value={f.service_part} onChange={(x) => { setPartTouched(true); set('service_part')(x); }} placeholder={t('no')} options={parts.map((p) => ({ value: p, label: p }))} />
           </Field>
         )}
       </div>

@@ -27,6 +27,12 @@ export function stockBalances(s, upTo = null, excludeDoc = null) {
 }
 
 export const fuelsOf = (v) => (v.fuel2 ? [v.fuel1, v.fuel2] : [v.fuel1]);
+/// BYD kabi gibrid: 1-hisoblagich faqat asosiy yoqilg'ida, 2-hisoblagich elektrda yurgan km.
+/// Umumiy km = ikkalasining yig'indisi.
+export const splitMeters = (v) => v.fuel2 === 'elektr' && v.meter !== 'soat';
+/// Texnikadagi shinalar soni (kiritilmagan bo'lsa guruhga qarab).
+export const tireCountOf = (v) => v.tire_count || (v.grp === 'moto' ? 2 : v.grp === 'yengil' ? 4 : 6);
+export const isTire = (part) => String(part || '').trim().toLowerCase() === 'shina';
 export const startBalance = (v, f) => (f === v.fuel1 ? v.start_balance1 : v.start_balance2);
 const normBase = (v) => (v.meter === 'soat' ? 1 : 100);
 
@@ -100,12 +106,18 @@ export class FuelCalculator {
     return start === 0 && first !== null ? first : start;
   }
 
+  /// Umumiy yurgan masofa ko'rsatkichi (servis, hisobot uchun).
+  totalOdometerAt(v, d) {
+    return splitMeters(v) ? this.odometerAt(v, d, 1) + this.odometerAt(v, d, 2) : this.odometerAt(v, d, 1);
+  }
+
   /// D sanasigacha boshlangan, km kiritilgan oxirgi oy (spidometr 1: hamma yoqilg'i km yig'indisi; 2: ikkinchi yoqilg'i).
   _lastManualMonth(v, d, meter) {
     const byMonth = new Map();
     for (const u of this.usage.get(v.id) || []) {
       if (u.km == null || u.month > d) continue;
       if (meter === 2 && u.fuel !== v.fuel2) continue;
+      if (meter === 1 && splitMeters(v) && u.fuel === v.fuel2) continue;
       byMonth.set(u.month, (byMonth.get(u.month) || 0) + u.km);
     }
     let last = null;
@@ -140,7 +152,8 @@ export class FuelCalculator {
     const total = this.odometerAt(v, to) - this.odometerAt(v, p);
     if (!v.fuel2) return total;
     const second = this.odometerAt(v, to, 2) - this.odometerAt(v, p, 2);
-    return f === v.fuel2 ? second : total - second;
+    if (f === v.fuel2) return second;
+    return splitMeters(v) ? total : total - second;
   }
 
   _logsIn(v, from, to) {
@@ -227,8 +240,8 @@ export class FuelCalculator {
 
   vehicleStats(v, from, to) {
     const p = addDays(from, -1);
-    const odoStart = this.odometerAt(v, p);
-    const odoEnd = this.odometerAt(v, to);
+    const odoStart = this.totalOdometerAt(v, p);
+    const odoEnd = this.totalOdometerAt(v, to);
     return {
       vehicle: v,
       odoStart,
@@ -255,6 +268,31 @@ export function rulesFor(v, rules) {
   return [...byPart.values()];
 }
 
+/// Shinalar guruhlari: har o'rnatish alohida. Yangi o'rnatilgan N ta shina eng eski guruhlardan N tasini almashtiradi.
+export function tireBatches(v, records, calc) {
+  const total = tireCountOf(v);
+  const recs = records.filter((r) => isTire(r.part)).sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1));
+  const first = recs[0];
+  const known = first && first.prev_odometer != null;
+  let batches = [{
+    qty: total, initial: true, known,
+    odometer: known ? first.prev_odometer : calc.totalOdometerAt(v, addDays(v.start_date, -1)),
+    date: v.start_date,
+  }];
+  for (const r of recs) {
+    const q = Math.min(total, r.qty > 0 ? r.qty : total);
+    let left = q;
+    for (const b of batches) {
+      const take = Math.min(b.qty, left);
+      b.qty -= take; left -= take;
+      if (!left) break;
+    }
+    batches = batches.filter((b) => b.qty > 0);
+    batches.push({ qty: q, initial: false, known: true, odometer: r.odometer ?? calc.totalOdometerAt(v, r.date), date: r.date });
+  }
+  return batches;
+}
+
 const STATUS_ORDER = { overdue: 0, soon: 1, ok: 2 };
 
 export function computeReminders(s, today, cfg = {}) {
@@ -265,15 +303,33 @@ export function computeReminders(s, today, cfg = {}) {
   const out = [];
   for (const v of s.vehicles) {
     if (v.archived) continue;
-    const odo = calc.odometerAt(v, today);
+    const odo = calc.totalOdometerAt(v, today);
     for (const rule of rulesFor(v, s.rules || [])) {
+      if (isTire(rule.part) && rule.km_interval != null) {
+        for (const b of tireBatches(v, recordsBy.get(v.id) || [], calc)) {
+          const dueKm = b.odometer + rule.km_interval;
+          const remainingKm = dueKm - odo;
+          let dueDate = null, remainingDays = null;
+          if (rule.days_interval != null) { dueDate = addDays(b.date, rule.days_interval); remainingDays = daysBetween(today, dueDate); }
+          const st = (remainingKm <= 0 || (remainingDays != null && remainingDays <= 0)) ? 'overdue'
+            : (remainingKm <= warnKm || (remainingDays != null && remainingDays <= warnDays)) ? 'soon' : 'ok';
+          const parts = [1 - remainingKm / rule.km_interval];
+          if (rule.days_interval) parts.push(1 - remainingDays / rule.days_interval);
+          out.push({
+            vehicleId: v.id, plate: v.plate, model: v.model, title: rule.part, isDoc: false, status: st,
+            remainingKm, remainingDays, dueKm, dueDate, qty: b.qty, installedOdo: b.odometer, installedDate: b.date,
+            progress: Math.max(0, Math.min(1, Math.max(...parts))), noHistory: b.initial && !b.known,
+          });
+        }
+        continue;
+      }
       let last = null;
       for (const r of recordsBy.get(v.id) || []) {
         if (norm(r.part) !== norm(rule.part)) continue;
         if (!last || r.date > last.date) last = r;
       }
       const baseDate = last ? last.date : v.start_date;
-      const baseOdo = last ? (last.odometer ?? calc.odometerAt(v, baseDate)) : v.start_odometer;
+      const baseOdo = last ? (last.odometer ?? calc.totalOdometerAt(v, baseDate)) : calc.totalOdometerAt(v, addDays(v.start_date, -1));
       let remainingKm = null, dueKm = null, remainingDays = null, dueDate = null;
       if (rule.km_interval != null) { dueKm = baseOdo + rule.km_interval; remainingKm = dueKm - odo; }
       if (rule.days_interval != null) { dueDate = addDays(baseDate, rule.days_interval); remainingDays = daysBetween(today, dueDate); }

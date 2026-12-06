@@ -19,14 +19,15 @@ export function VehicleModal({ vehicle, onClose, onSaved }) {
   const [f, setF] = useState(() => vehicle ? {
     ...vehicle,
     year: vehicle.year ?? '', ton_km_norm: vehicle.ton_km_norm ?? '', district_id: vehicle.district_id ? String(vehicle.district_id) : '',
-    fuel2: vehicle.fuel2 || '', working: !!vehicle.working, archived: !!vehicle.archived,
+    fuel2: vehicle.fuel2 || '', working: !!vehicle.working, archived: !!vehicle.archived, tire_count: vehicle.tire_count ?? '',
   } : {
     model: '', plate: '', year: '', grp: 'yengil', fuel1: 'benzin', fuel2: '', meter: 'km', ton_km_norm: '', district_id: '',
     department: '', assigned_person: '', working: true, start_date: meta.today, start_odometer: '', start_odometer2: '',
-    start_balance1: '', start_balance2: '', notes: '', archived: false, norm1: '', norm2: '',
+    start_balance1: '', start_balance2: '', notes: '', archived: false, norm1: '', norm2: '', tire_count: '',
   });
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const fuelOpts = FUELS.map((x) => ({ value: x, label: t('fuel_' + x) }));
+  const split = f.fuel2 === 'elektr' && f.meter !== 'soat';
   const normLabel = f.meter === 'soat' ? t('norm_per_hour') : t('norm_per100');
 
   const save = async () => {
@@ -36,7 +37,7 @@ export function VehicleModal({ vehicle, onClose, onSaved }) {
       department: f.department, assigned_person: f.assigned_person, working: f.working, start_date: f.start_date,
       start_odometer: num(t, f.start_odometer, t('start_odometer'), true) ?? 0, start_odometer2: num(t, f.start_odometer2, t('start_odometer2')) ?? 0,
       start_balance1: num(t, f.start_balance1, t('start_balance1')) ?? 0, start_balance2: num(t, f.start_balance2, t('start_balance2')) ?? 0,
-      notes: f.notes, archived: f.archived,
+      notes: f.notes, archived: f.archived, tire_count: num(t, f.tire_count, t('tire_count')),
     };
     let id = vehicle?.id;
     if (isNew) {
@@ -64,6 +65,7 @@ export function VehicleModal({ vehicle, onClose, onSaved }) {
         {isNew && <Field label={`${normLabel} (${t('fs_' + f.fuel1)})`}><NumInput value={f.norm1} onChange={set('norm1')} /></Field>}
         {isNew && f.fuel2 && <Field label={`${normLabel} (${t('fs_' + f.fuel2)})`}><NumInput value={f.norm2} onChange={set('norm2')} /></Field>}
         <Field label={t('ton_km_norm')}><NumInput value={f.ton_km_norm} onChange={set('ton_km_norm')} placeholder="MAN, KAMAZ: 1,3" /></Field>
+        <Field label={t('tire_count')}><NumInput value={f.tire_count} onChange={set('tire_count')} placeholder={String(f.grp === 'moto' ? 2 : f.grp === 'yengil' ? 4 : 6)} /></Field>
       </div>
       <h3 className="muted" style={{ fontSize: 13 }}>{t('section_extra')}</h3>
       <div className="grid3">
@@ -74,9 +76,9 @@ export function VehicleModal({ vehicle, onClose, onSaved }) {
       <h3 className="muted" style={{ fontSize: 13 }}>{t('section_start')}</h3>
       <div className="grid3">
         <Field label={t('start_date')}><Input type="date" value={f.start_date} onChange={set('start_date')} required /></Field>
-        <Field label={t('start_odometer')}><NumInput value={f.start_odometer} onChange={set('start_odometer')} required /></Field>
+        <Field label={split ? t('start_odometer_fuel', { f: t('fs_' + f.fuel1) }) : t('start_odometer')}><NumInput value={f.start_odometer} onChange={set('start_odometer')} required /></Field>
         <Field label={t('start_balance1')}><NumInput value={f.start_balance1} onChange={set('start_balance1')} /></Field>
-        {f.fuel2 && <Field label={t('start_odometer2')}><NumInput value={f.start_odometer2} onChange={set('start_odometer2')} /></Field>}
+        {f.fuel2 && <Field label={split ? t('start_odometer_fuel', { f: t('fs_' + f.fuel2) }) : t('start_odometer2')} hint={split ? t('split_hint') : undefined}><NumInput value={f.start_odometer2} onChange={set('start_odometer2')} /></Field>}
         {f.fuel2 && <Field label={t('start_balance2')}><NumInput value={f.start_balance2} onChange={set('start_balance2')} /></Field>}
       </div>
       <Field label={t('notes')}><Input value={f.notes} onChange={set('notes')} /></Field>

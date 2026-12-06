@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get, post, put, del } from '../api.js';
 import { useApp } from '../App.jsx';
@@ -25,20 +25,63 @@ function readImage(file) {
   });
 }
 
+export const isTire = (p) => String(p || '').trim().toLowerCase() === 'shina';
+
+/// Tanlangan texnika va qism uchun: joriy ko'rsatkich, shu qism oxirgi almashtirilgan payt, shina guruhlari.
+function useRecordHint(vehicleId, part, date, exclude) {
+  const [hint, setHint] = useState(null);
+  useEffect(() => {
+    if (!vehicleId) { setHint(null); return undefined; }
+    let alive = true;
+    const q = new URLSearchParams({ vehicle_id: vehicleId, part: part || '', date: date || '', exclude: exclude || '' });
+    const h = setTimeout(() => get(`/api/records/hint?${q}`).then((x) => alive && setHint(x)).catch(() => {}), 200);
+    return () => { alive = false; clearTimeout(h); };
+  }, [vehicleId, part, date, exclude]);
+  return hint;
+}
+
+function TireBatches({ hint }) {
+  const { t } = useApp();
+  if (!hint?.batches?.length) return null;
+  return (
+    <div className="muted" style={{ fontSize: 13 }}>
+      {t('tires_now', { n: hint.tire_count })}{' '}
+      {hint.batches.map((b, i) => (
+        <span key={i}>{i ? '; ' : ''}{t('pcs_n', { n: b.qty })}: {b.initial && !b.known ? t('tires_unknown') : `${fmtDate(b.date)}, ${fmtNum(b.odometer, 0)} km`}</span>
+      ))}
+    </div>
+  );
+}
+
 export function RecordModal({ item, vehicleId, part, onClose, onSaved }) {
   const { t, meta } = useApp();
   const [f, setF] = useState(item ? {
-    ...item, vehicle_id: String(item.vehicle_id), odometer: item.odometer ?? '', cost: item.cost || '',
-  } : { vehicle_id: vehicleId ? String(vehicleId) : '', date: todayStr(), part: part || '', odometer: '', cost: '', note: '' });
+    ...item, vehicle_id: String(item.vehicle_id), odometer: item.odometer ?? '', cost: item.cost || '', qty: item.qty ?? '', prev_odometer: item.prev_odometer ?? '',
+  } : { vehicle_id: vehicleId ? String(vehicleId) : '', date: todayStr(), part: part || '', odometer: '', cost: '', note: '', qty: '', prev_odometer: '' });
   const [photo, setPhoto] = useState(null);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const parts = [...new Set(meta.rules.map((r) => r.part))];
+  const tire = isTire(f.part);
+  const hint = useRecordHint(f.vehicle_id, f.part, f.date, item?.id);
+  // Shina: almashtiriladigan eng eski shinalar qaysi ko'rsatkichda o'rnatilgani (ma'lum bo'lsa) o'zi qo'yiladi
+  const oldest = hint?.batches?.[0];
+  const prevAuto = oldest && (!oldest.initial || oldest.known) ? String(Math.round(oldest.odometer)) : '';
+  useEffect(() => {
+    if (!item && tire && prevAuto) setF((s) => (s.prev_odometer === '' ? { ...s, prev_odometer: prevAuto } : s));
+  }, [item, tire, prevAuto]);
+  const odoNow = parseNum(f.odometer) ?? hint?.odometer;
+  const prevNum = parseNum(f.prev_odometer);
+  const ran = tire && prevNum != null && !Number.isNaN(prevNum) && odoNow != null && !Number.isNaN(odoNow) ? odoNow - prevNum : null;
 
   const save = async () => {
     if (!f.vehicle_id) throw `${t('e_required')}: ${t('vehicle')}`;
-    const odo = parseNum(f.odometer), cost = parseNum(f.cost);
-    if (Number.isNaN(odo) || Number.isNaN(cost)) throw t('e_number');
-    const body = { vehicle_id: Number(f.vehicle_id), date: f.date, part: f.part, odometer: odo, cost: cost ?? 0, note: f.note };
+    let odo = parseNum(f.odometer);
+    const cost = parseNum(f.cost), qty = parseNum(f.qty), prev = parseNum(f.prev_odometer);
+    if ([odo, cost, qty, prev].some(Number.isNaN)) throw t('e_number');
+    if (odo === null && !item && hint) odo = Math.round(hint.odometer);
+    if (tire && qty != null && (qty < 1 || qty > (hint?.tire_count || 99))) throw `${t('tire_qty')}: 1–${hint?.tire_count || ''}`;
+    const body = { vehicle_id: Number(f.vehicle_id), date: f.date, part: f.part, odometer: odo, cost: cost ?? 0, note: f.note,
+      qty: tire ? qty : null, prev_odometer: tire ? prev : null };
     let id = item?.id;
     if (id) await put(`/api/records/${id}`, body);
     else id = (await post('/api/records', body)).id;
@@ -55,9 +98,12 @@ export function RecordModal({ item, vehicleId, part, onClose, onSaved }) {
           <input className="input" list="parts-list" value={f.part} onChange={(e) => set('part')(e.target.value)} required />
           <datalist id="parts-list">{parts.map((p) => <option key={p} value={p} />)}</datalist>
         </Field>
-        <Field label={t('odometer')}><NumInput value={f.odometer} onChange={set('odometer')} /></Field>
-        <Field label={t('cost')}><NumInput value={f.cost} onChange={set('cost')} /></Field>
+        {tire && <Field label={t('tire_qty')}><NumInput value={f.qty} onChange={set('qty')} placeholder={hint ? String(hint.tire_count) : ''} /></Field>}
+        {tire && <Field label={t('tire_prev_odo')} hint={ran != null ? t('tire_ran', { n: fmtNum(ran, 0) }) : undefined}><NumInput value={f.prev_odometer} onChange={set('prev_odometer')} /></Field>}
+        <Field label={tire ? t('tire_now_odo') : t('odometer')}><NumInput value={f.odometer} onChange={set('odometer')} placeholder={hint ? fmtNum(hint.odometer, 0) : ''} /></Field>
+        <Field label={tire ? t('cost_total') : t('cost')}><NumInput value={f.cost} onChange={set('cost')} /></Field>
       </div>
+      {tire && <TireBatches hint={hint} />}
       <Field label={t('note')}><Input value={f.note} onChange={set('note')} /></Field>
       <Field label={t('photo')}>
         <input type="file" accept="image/*" capture="environment" onChange={(e) => setPhoto(e.target.files[0] || null)} />
@@ -71,15 +117,15 @@ export function RecordModal({ item, vehicleId, part, onClose, onSaved }) {
 export function DoneModal({ r, onClose, onSaved }) {
   const { t } = useApp();
   const today = todayStr();
-  const [f, setF] = useState({ date: today, odometer: '', cost: '', note: '', next_date: addDays(today, 365) });
+  const [f, setF] = useState({ date: today, odometer: '', cost: '', note: '', next_date: addDays(today, 365), qty: r.qty ? String(r.qty) : '' });
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const save = async () => {
     if (r.isDoc) {
       await put(`/api/docs/${r.docId}`, { issued_date: f.date, next_date: f.next_date });
     } else {
-      const odo = parseNum(f.odometer), cost = parseNum(f.cost);
-      if (Number.isNaN(odo) || Number.isNaN(cost)) throw t('e_number');
-      await post('/api/reminders/done', { vehicle_id: r.vehicleId, part: r.title, date: f.date, odometer: odo, cost: cost ?? 0, note: f.note });
+      const odo = parseNum(f.odometer), cost = parseNum(f.cost), qty = parseNum(f.qty);
+      if (Number.isNaN(odo) || Number.isNaN(cost) || Number.isNaN(qty)) throw t('e_number');
+      await post('/api/reminders/done', { vehicle_id: r.vehicleId, part: r.title, date: f.date, odometer: odo, cost: cost ?? 0, note: f.note, qty: isTire(r.title) ? qty : null });
     }
     onSaved();
   };
@@ -91,6 +137,7 @@ export function DoneModal({ r, onClose, onSaved }) {
         {r.isDoc
           ? <Field label={t('next_date')}><Input type="date" value={f.next_date} onChange={set('next_date')} required /></Field>
           : <Field label={t('odometer')} hint={t('current_odometer')}><NumInput value={f.odometer} onChange={set('odometer')} /></Field>}
+        {!r.isDoc && isTire(r.title) && <Field label={t('tire_qty')}><NumInput value={f.qty} onChange={set('qty')} /></Field>}
         {!r.isDoc && <Field label={t('cost')}><NumInput value={f.cost} onChange={set('cost')} /></Field>}
         {!r.isDoc && <Field label={t('note')}><Input value={f.note} onChange={set('note')} /></Field>}
       </div>
@@ -98,15 +145,18 @@ export function DoneModal({ r, onClose, onSaved }) {
   );
 }
 
+// Qoidada muddat oyda kiritiladi, bazada kunda saqlanadi (24 oy = 730 kun).
+const monthsToDays = (m) => Math.round((m * 365) / 12);
+const daysToMonths = (d) => Math.round((d * 12) / 365 * 10) / 10;
+
 function RuleModal({ item, onClose, onSaved }) {
   const { t } = useApp();
-  const [f, setF] = useState(item ? { ...item, km_interval: item.km_interval ?? '', days_interval: item.days_interval ?? '', active: !!item.active } : { part: '', km_interval: '', days_interval: '', model: '', active: true });
+  const [f, setF] = useState(item ? { ...item, km_interval: item.km_interval ?? '', months: item.days_interval != null ? String(daysToMonths(item.days_interval)) : '', active: !!item.active } : { part: '', km_interval: '', months: '', model: '', active: true });
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const save = async () => {
-    const km = parseNum(f.km_interval), days = parseNum(f.days_interval);
-    if (Number.isNaN(km) || Number.isNaN(days)) throw t('e_number');
-    if (km === null && days === null) throw `${t('e_required')}: ${t('km_interval')} / ${t('days_interval')}`;
-    const body = { part: f.part, km_interval: km, days_interval: days, model: f.model, active: f.active };
+    const km = parseNum(f.km_interval), months = parseNum(f.months);
+    if (Number.isNaN(km) || Number.isNaN(months)) throw t('e_number');
+    const body = { part: f.part, km_interval: km, days_interval: months == null ? null : monthsToDays(months), model: f.model, active: f.active };
     if (item) await put(`/api/rules/${item.id}`, body); else await post('/api/rules', body);
     onSaved();
   };
@@ -116,7 +166,7 @@ function RuleModal({ item, onClose, onSaved }) {
       <Field label={t('part')}><Input value={f.part} onChange={set('part')} required autoFocus /></Field>
       <div className="grid2">
         <Field label={t('km_interval')}><NumInput value={f.km_interval} onChange={set('km_interval')} /></Field>
-        <Field label={t('days_interval')}><NumInput value={f.days_interval} onChange={set('days_interval')} /></Field>
+        <Field label={t('months_interval')}><NumInput value={f.months} onChange={set('months')} /></Field>
       </div>
       <Field label={t('rule_model')}><Input value={f.model} onChange={set('model')} placeholder="Isuzu" /></Field>
       <Check checked={f.active} onChange={set('active')} label={t('active')} />
@@ -188,7 +238,7 @@ export default function Service() {
                   <tr key={r.id}>
                     <td className="nowrap">{fmtDate(r.date)}</td>
                     <td><Link to={`/texnikalar/${r.vehicle_id}`} className="strong" style={{ color: 'inherit', textDecoration: 'none' }}>{r.plate}</Link><div className="muted" style={{ fontSize: 12 }}>{r.model}</div></td>
-                    <td>{r.part}</td><td className="num">{fmtNum(r.odometer, 0)}</td><td className="num">{fmtNum(r.cost, 0)}</td>
+                    <td>{r.part}{r.qty ? ` · ${t('pcs_n', { n: r.qty })}` : ''}</td><td className="num">{fmtNum(r.odometer, 0)}</td><td className="num">{fmtNum(r.cost, 0)}</td>
                     <td className="hide-mobile muted">{r.note}{r.photo && <> · <a href={`/api/uploads/${r.photo}`} target="_blank" rel="noreferrer">{t('photo_view')}</a></>}</td>
                     <td className="act">
                       <button type="button" className="icon-btn" onClick={() => setModal({ k: 'rec', item: r })} aria-label={t('edit')}><Icon name="edit" size={18} /></button>
@@ -208,11 +258,11 @@ export default function Service() {
           <p className="muted" style={{ margin: 0 }}>{t('rules_hint')}{!isAdmin && ` ${t('admin_only')}.`}</p>
           <Loading state={rules}>{(rows) => (
             <div className="table-wrap"><table className="t">
-              <thead><tr><th>{t('part')}</th><th className="num">{t('km_interval')}</th><th className="num">{t('days_interval')}</th><th>{t('model')}</th><th>{t('active')}</th><th /></tr></thead>
+              <thead><tr><th>{t('part')}</th><th className="num">{t('km_interval')}</th><th className="num">{t('months_interval')}</th><th>{t('model')}</th><th>{t('active')}</th><th /></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td className="strong">{r.part}</td><td className="num">{fmtNum(r.km_interval, 0)}</td><td className="num">{fmtNum(r.days_interval, 0)}</td>
+                    <td className="strong">{r.part}</td><td className="num">{fmtNum(r.km_interval, 0)}</td><td className="num">{r.days_interval != null ? fmtNum(daysToMonths(r.days_interval), 0) : ''}</td>
                     <td>{r.model || <span className="muted">{t('all')}</span>}</td>
                     <td>{r.active ? <span className={'tag ' + statusClass.ok}>{t('yes')}</span> : <span className="tag gray">{t('no')}</span>}</td>
                     <td className="act">{isAdmin && <>

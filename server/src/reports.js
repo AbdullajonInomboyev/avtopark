@@ -1,6 +1,6 @@
 // Excel hisobotlar: namunadagi shakllarda (1-bosqich dasturidan ko'chirilgan).
 import ExcelJS from 'exceljs';
-import { FuelCalculator, FUELS, GROUPS, STOCK_CATS, stockBalances, fuelsOf } from './calc.js';
+import { FuelCalculator, FUELS, GROUPS, STOCK_CATS, stockBalances, fuelsOf, splitMeters } from './calc.js';
 import { addDays, monthEnd, monthStart, nextMonthStart, daysBetween, fmtDate, uzMonths, ruMonths, today } from './dates.js';
 
 export const REPORT_KINDS = ['monthly', 'act', 'mileage', 'hududgaz', 'diesel', 'balloon', 'service', 'stock', 'stock_issue', 'districts'];
@@ -207,7 +207,7 @@ function buildMonthly(x, ctx) {
         for (const f of st.fuels) {
           x.put(0, row, null); x.put(1, row, null); x.put(2, row, null);
           x.put(3, row, fuelShort[f.fuel], S.textC);
-          const own = f.fuel === v.fuel2;
+          const own = f.fuel === v.fuel2 || splitMeters(v);
           x.put(4, row, own ? f.kmStart : null, S.num);
           x.put(5, row, own ? f.kmEnd : null, S.num);
           x.put(6, row, f.distance, S.num);
@@ -308,7 +308,7 @@ function buildMileage(x, ctx) {
     months.forEach((m, i) => {
       const s = m < ctx.from ? ctx.from : m;
       const e = monthEnd(m) > ctx.to ? ctx.to : monthEnd(m);
-      const km = ctx.calc.odometerAt(v, e) - ctx.calc.odometerAt(v, addDays(s, -1));
+      const km = ctx.calc.totalOdometerAt(v, e) - ctx.calc.totalOdometerAt(v, addDays(s, -1));
       sum += km;
       x.put(3 + i, row, km === 0 ? null : km, S.num);
     });
@@ -731,7 +731,7 @@ function buildDistricts(x, ctx) {
     let km = 0, cost = 0, stock = 0;
     const per = fuels.map(() => ({ given: 0, byNorm: 0, actual: 0 }));
     for (const v of g.list) {
-      if (v.meter !== 'soat') km += ctx.calc.odometerAt(v, ctx.to) - ctx.calc.odometerAt(v, addDays(ctx.from, -1));
+      if (v.meter !== 'soat') km += ctx.calc.totalOdometerAt(v, ctx.to) - ctx.calc.totalOdometerAt(v, addDays(ctx.from, -1));
       fuels.forEach((f, i) => {
         if (!fuelsOf(v).includes(f)) return;
         const st = ctx.calc.fuelStats(v, f, ctx.from, ctx.to);

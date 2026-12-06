@@ -60,12 +60,12 @@ function VehicleUsage({ v, onSaved }) {
                   <Field label={kmLabel} hint={f.km_auto > 0 ? t('km_auto', { n: fmtNum(f.km_auto, 0) }) : undefined}>
                     <NumInput value={f.km} onChange={(x) => set({ km: x })} placeholder={f.km_auto ? fmtNum(f.km_auto, 0) : ''} />
                   </Field>
-                  <Field label={`${t('consumed')}, ${t(unitOf(f.fuel))}`}><NumInput value={f.consumed} onChange={(x) => set({ consumed: x })} /></Field>
-                  <div className="usage-res">
+                  {f.fuel !== 'elektr' && <Field label={`${t('consumed')}, ${t(unitOf(f.fuel))}`}><NumInput value={f.consumed} onChange={(x) => set({ consumed: x })} /></Field>}
+                  {f.fuel !== 'elektr' && <div className="usage-res">
                     <div><span className="muted">{t('norm')}:</span> <NormCell f={f} meter={v.meter} /></div>
                     <div><span className="muted">{t('by_norm')}:</span> <b>{fmtNum(c.byNorm)}</b> {t(unitOf(f.fuel))}</div>
                     <div><span className="muted">{t('diff')}:</span> <Diff v={c.diff} fuel={f.fuel} /></div>
-                  </div>
+                  </div>}
                 </div>
               </div>
             );
@@ -81,10 +81,12 @@ function VehicleUsage({ v, onSaved }) {
                 <td className="nowrap">{fmtMonth(m.month)}</td>
                 {v.fuel2 && <td>{t('fs_' + f.fuel)}</td>}
                 <td className="num">{f.km != null ? fmtNum(f.km, 0) : <span className="muted">{fmtNum(f.km_auto, 0)}</span>}</td>
-                <td className="num">{fmtNum(f.norm, 2)}</td>
-                <td className="num">{fmtNum(f.byNorm)}</td>
-                <td className="num">{f.consumed != null ? fmtNum(f.consumed) : <span className="muted">—</span>}</td>
-                <td className="num"><Diff v={f.diff} fuel={f.fuel} /></td>
+                {f.fuel === 'elektr' ? <td colSpan={4} className="muted">{t('elektr_km_only')}</td> : <>
+                  <td className="num">{fmtNum(f.norm, 2)}</td>
+                  <td className="num">{fmtNum(f.byNorm)}</td>
+                  <td className="num">{f.consumed != null ? fmtNum(f.consumed) : <span className="muted">—</span>}</td>
+                  <td className="num"><Diff v={f.diff} fuel={f.fuel} /></td>
+                </>}
               </tr>
             )))}
           </tbody>
@@ -164,7 +166,7 @@ export default function VehicleDetail() {
           </div>
 
           <div className="kpis">
-            <div className="kpi"><span className="label">{t('current_odometer')}</span><span className="value">{fmtNum(d.odometer, 0)}</span><span className="sub">{unit}{d.odometer2 != null ? ` · ${t('value2')}: ${fmtNum(d.odometer2, 0)}` : ''}</span></div>
+            <div className="kpi"><span className="label">{t('current_odometer')}</span><span className="value">{fmtNum(d.odometer, 0)}</span><span className="sub">{unit}{d.split ? ` · ${t('fs_' + v.fuel1)}: ${fmtNum(d.odometer1, 0)} · ${t('fs_' + v.fuel2)}: ${fmtNum(d.odometer2, 0)}` : d.odometer2 != null ? ` · ${t('value2')}: ${fmtNum(d.odometer2, 0)}` : ''}</span></div>
             <div className="kpi"><span className="label">{t('this_month_km')}</span><span className="value">{fmtNum(d.month.distance, 0)}</span><span className="sub">{unit}</span></div>
             {d.balances.map((b) => (
               <div key={b.fuel} className="kpi"><span className="label">{t('balance_now')}: {t('fs_' + b.fuel)}</span><span className="value"><Amount v={b.value} fuel={b.fuel} /></span><span className="sub">{t('norm')}: {fmtNum(b.norm, 3)}</span></div>
@@ -205,7 +207,7 @@ export default function VehicleDetail() {
                 {d.records.length === 0 && <tr><td colSpan={6} className="empty">{t('nothing')}</td></tr>}
                 {d.records.map((r) => (
                   <tr key={r.id}>
-                    <td className="nowrap">{fmtDate(r.date)}</td><td>{r.part}</td><td className="num">{fmtNum(r.odometer, 0)}</td><td className="num">{fmtNum(r.cost, 0)}</td>
+                    <td className="nowrap">{fmtDate(r.date)}</td><td>{r.part}{r.qty ? ` · ${t('pcs_n', { n: r.qty })}` : ''}</td><td className="num">{fmtNum(r.odometer, 0)}</td><td className="num">{fmtNum(r.cost, 0)}</td>
                     <td className="hide-mobile muted">{r.note}{r.photo && <> · <a href={`/api/uploads/${r.photo}`} target="_blank" rel="noreferrer">{t('photo_view')}</a></>}</td>
                     <td className="act">
                       <button type="button" className="icon-btn" onClick={() => setModal({ k: 'record', item: r })} aria-label={t('edit')}><Icon name="edit" size={18} /></button>
@@ -293,7 +295,7 @@ export default function VehicleDetail() {
                 <div className="info-grid">
                   {[['plate', v.plate], ['model', v.model], ['year', v.year], ['group', t('group_' + v.grp)], ['meter', t('meter_' + v.meter)],
                     ['ton_km_norm', fmtNum(v.ton_km_norm, 3)], ['district', v.district], ['department', v.department], ['assigned', v.assigned_person],
-                    ['start_date', fmtDate(v.start_date)], ['start_odometer', fmtNum(v.start_odometer, 0)], ['start_balance1', fmtNum(v.start_balance1)], ['notes', v.notes]]
+                    ['tire_count', v.tire_count || '—'], ['start_date', fmtDate(v.start_date)], ['start_odometer', fmtNum(v.start_odometer, 0)], ['start_balance1', fmtNum(v.start_balance1)], ['notes', v.notes]]
                     .map(([k, val]) => <div key={k}><span>{t(k)}</span><b>{val || '—'}</b></div>)}
                 </div>
               </section>

@@ -13,7 +13,7 @@ export function seed(db, { adminPassword = 'admin123' } = {}) {
   const chust = dist.find((d) => d.name === 'Chust').id;
   const data = [
     ['Шинерай', '50 861 SBA', 'benzin', null, 'yengil', 57209, 58852, 59610, 11.5, 32, 174],
-    ['BYD', '50 104 AAA', 'benzin', 'elektr', 'yengil', 35777, 39822, 41400, 6.9, 37, 55],
+    ['BYD', '50 104 AAA', 'benzin', 'elektr', 'yengil', 10711, 11474, 11950, 6.9, 37, 55],
     ['Дамас VAN', '50 027 KAA', 'metan', null, 'yukli', 591898, 594439, 595600, 7.8, 6, 194],
     ['Дамас VAN', '50 905 JAA', 'metan', null, 'yukli', 693080, 696762, 698100, 7.8, 5, 294],
     ['Кобалт', '50 299 PBA', 'metan', null, 'yengil', 420178, 423224, 424500, 8.5, 13, 251],

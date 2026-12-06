@@ -110,6 +110,7 @@ export default function Month() {
     return { r, f, c };
   });
   const unit = t(unitOf(fuel));
+  const kmOnly = fuel === 'elektr'; // elektr energiyasi hisoblanmaydi, faqat yurgan km
 
   return (
     <>
@@ -133,23 +134,25 @@ export default function Month() {
           {lines.length > 0 && (
             <div className="kpis">
               <div className="kpi"><span className="label">{t('km_driven')}</span><span className="value">{fmtNum(sumKm, 0)}</span><span className="sub">{t('filled_n', { n: filled, m: lines.length })}</span></div>
-              <div className="kpi"><span className="label">{t('by_norm')}</span><span className="value">{fmtNum(sumNorm, 0)}</span><span className="sub">{unit}</span></div>
+              {!kmOnly && <><div className="kpi"><span className="label">{t('by_norm')}</span><span className="value">{fmtNum(sumNorm, 0)}</span><span className="sub">{unit}</span></div>
               <div className="kpi"><span className="label">{t('consumed')}</span><span className="value">{fmtNum(sumCons, 0)}</span><span className="sub">{unit}</span></div>
-              <div className="kpi"><span className="label">{t('diff')}</span><span className="value"><Diff v={filled ? sumDiff : null} fuel={fuel} /></span></div>
+              <div className="kpi"><span className="label">{t('diff')}</span><span className="value"><Diff v={filled ? sumDiff : null} fuel={fuel} /></span></div></>}
             </div>
           )}
           <div className="table-wrap"><table className="t usage-t">
             <thead><tr>
               <th>{t('vehicle')}</th>
               <th>{t('km_driven')}</th>
-              <th className="num">{t('norm')}</th>
-              <th className="num">{t('by_norm')}, {unit}</th>
-              <th>{t('consumed')}, {unit}</th>
-              <th className="num">{t('diff')}</th>
+              {!kmOnly && <>
+                <th className="num">{t('norm')}</th>
+                <th className="num">{t('by_norm')}, {unit}</th>
+                <th>{t('consumed')}, {unit}</th>
+                <th className="num">{t('diff')}</th>
+              </>}
               {extra && <><th>{t('work_days')}</th><th>{t('ton_km')}</th><th>{t('measured')}</th></>}
             </tr></thead>
             <tbody>
-              {lines.length === 0 && <tr><td colSpan={extra ? 9 : 6} className="empty">{t('nothing')}</td></tr>}
+              {lines.length === 0 && <tr><td colSpan={(extra ? 9 : 6) - (kmOnly ? 4 : 0)} className="empty">{t('nothing')}</td></tr>}
               {lines.map(({ r, f, c }) => (
                 <tr key={r.id}>
                   <td><Link to={`/texnikalar/${r.id}`} className="strong" style={{ textDecoration: 'none', color: 'inherit' }}>{r.plate}</Link><div className="muted" style={{ fontSize: 12 }}>{r.model}</div></td>
@@ -158,10 +161,12 @@ export default function Month() {
                       onChange={(e) => updFuel(r.id, f.fuel, { km: e.target.value })} aria-label={`${r.plate} ${t('km_driven')}`} />
                     {f.km_auto > 0 && f.km === '' && <span className="norm-src">{t('km_auto', { n: fmtNum(f.km_auto, 0) })}</span>}
                   </td>
-                  <td className="num"><NormCell f={f} meter={r.meter} /></td>
-                  <td className="num">{fmtNum(c.byNorm)}</td>
-                  <td><input className="input num-in" inputMode="decimal" value={f.consumed} onChange={(e) => updFuel(r.id, f.fuel, { consumed: e.target.value })} aria-label={`${r.plate} ${t('consumed')}`} /></td>
-                  <td className="num"><Diff v={c.diff} fuel={f.fuel} /></td>
+                  {!kmOnly && <>
+                    <td className="num"><NormCell f={f} meter={r.meter} /></td>
+                    <td className="num">{fmtNum(c.byNorm)}</td>
+                    <td><input className="input num-in" inputMode="decimal" value={f.consumed} onChange={(e) => updFuel(r.id, f.fuel, { consumed: e.target.value })} aria-label={`${r.plate} ${t('consumed')}`} /></td>
+                    <td className="num"><Diff v={c.diff} fuel={f.fuel} /></td>
+                  </>}
                   {extra && <>
                     <td><input className="input num-in" inputMode="numeric" style={{ maxWidth: 80 }} value={r.work_days} onChange={(e) => upd(r.id, { work_days: e.target.value })} aria-label={`${r.plate} ${t('work_days')}`} /></td>
                     <td>{r.ton_km_norm != null

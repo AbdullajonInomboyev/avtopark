@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const SECTIONS = ['tabiiy', 'sug'];
 
 // 2-versiya: omborxona (mahsulotlar, kirim/chiqim hujjatlari va ularning qatorlari)
@@ -150,12 +150,13 @@ const schemaV1 = [
 ];
 
 export const defaultServiceRules = [
-  ['Motor moyi va filtri', 10000, 180],
+  ['Motor moyi va filtri', 10000, null],
   ['Havo filtri', 20000, null],
-  ['Shina', 40000, 1460],
-  ['Akkumulator', null, 1095],
+  ['Shina', 70000, null],
+  ['Akkumulator', null, 730],
   ['Antifriz', null, 730],
-  ['Xodovoy qism (tekshiruv)', 20000, null],
+  ['Yurish qismi', 20000, null],
+  ['Motor qismi', null, null],
   ['Tormoz kolodkasi', 30000, null],
 ];
 
@@ -226,6 +227,28 @@ export function openDb(file) {
       value REAL NOT NULL,
       PRIMARY KEY(section, grp, fuel))`);
     db.exec('PRAGMA user_version = 4');
+    db.exec('COMMIT');
+  }
+  // 5-versiya: shina soni (har o'rnatish alohida hisoblanadi), BYD kabi texnikada umumiy km,
+  // yangilangan eslatma qoidalari va "Yurish qismi" / "Motor qismi".
+  if (v < 5) {
+    db.exec('BEGIN');
+    db.exec('ALTER TABLE vehicles ADD COLUMN tire_count INTEGER');
+    db.exec('ALTER TABLE service_records ADD COLUMN qty INTEGER');
+    db.exec('ALTER TABLE service_records ADD COLUMN prev_odometer REAL');
+    if (v >= 1) {
+      const lc = (p) => `lower(trim(part)) = lower('${p}')`;
+      db.exec(`UPDATE service_rules SET km_interval = 70000, days_interval = NULL WHERE ${lc('Shina')}`);
+      db.exec(`UPDATE service_rules SET km_interval = NULL, days_interval = 730 WHERE ${lc('Akkumulator')}`);
+      db.exec(`UPDATE service_rules SET days_interval = NULL WHERE ${lc('Motor moyi va filtri')} AND km_interval IS NOT NULL`);
+      for (const t of ['service_rules', 'service_records']) {
+        db.exec(`UPDATE ${t} SET part = 'Yurish qismi' WHERE ${lc('Xodovoy qism (tekshiruv)')}`);
+      }
+      if (!db.prepare(`SELECT 1 FROM service_rules WHERE ${lc('Motor qismi')}`).get()) {
+        db.exec("INSERT INTO service_rules(part, km_interval, days_interval) VALUES ('Motor qismi', NULL, NULL)");
+      }
+    }
+    db.exec('PRAGMA user_version = 5');
     db.exec('COMMIT');
   }
   return db;

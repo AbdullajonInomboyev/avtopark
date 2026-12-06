@@ -233,7 +233,8 @@ export function reminderLeft(t, r) {
 }
 
 export function reminderTitle(t, r) {
-  const s = r.isDoc ? (r.title && r.title !== r.docType ? r.title : t('doc_' + r.docType)) : r.title;
+  let s = r.isDoc ? (r.title && r.title !== r.docType ? r.title : t('doc_' + r.docType)) : r.title;
+  if (!r.isDoc && r.qty) s += ` · ${t('pcs_n', { n: r.qty })}${r.installedOdo != null ? ` (${t('installed_at', { n: fmtNum(r.installedOdo, 0) })})` : ''}`;
   return t.lang === 'uzc' && /[A-Za-z]/.test(s) ? latinToCyrillic(s) : s;
 }
 

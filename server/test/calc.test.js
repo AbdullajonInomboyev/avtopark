@@ -76,7 +76,8 @@ test("me'yor o'zgarsa o'tgan oy eski me'yor bilan qoladi", () => {
 });
 
 test("ikki yoqilg'ili (BYD) va tn/km ustamasi", () => {
-  const byd = V({ id: 2, model: 'BYD', plate: '50 104 AAA', fuel1: 'benzin', fuel2: 'elektr', start_date: '2026-10-01', start_odometer: 35777, start_odometer2: 25066 });
+  const byd = V({ id: 2, model: 'BYD', plate: '50 104 AAA', fuel1: 'benzin', fuel2: 'elektr', start_date: '2026-10-01', start_odometer: 10711, start_odometer2: 25066 });
+  // BYD: 1-hisoblagich benzinda, 2-hisoblagich elektrda yurgan km; umumiy = yig'indi
   const man = V({ id: 3, model: 'MAN 26400', plate: '50 282 XAA', fuel1: 'dizel', ton_km_norm: 1.3, start_date: '2026-10-01', start_odometer: 681163 });
   const s = {
     vehicles: [byd, man],
@@ -85,7 +86,7 @@ test("ikki yoqilg'ili (BYD) va tn/km ustamasi", () => {
       { vehicle_id: 3, fuel: 'dizel', value: 36.5, valid_from: '2026-01-01' },
     ],
     readings: [
-      { vehicle_id: 2, date: '2026-10-31', value: 39822, meter: 1 },
+      { vehicle_id: 2, date: '2026-10-31', value: 11474, meter: 1 },
       { vehicle_id: 2, date: '2026-10-31', value: 28348, meter: 2 },
       { vehicle_id: 3, date: '2026-10-31', value: 683429, meter: 1 },
     ],
@@ -94,7 +95,9 @@ test("ikki yoqilg'ili (BYD) va tn/km ustamasi", () => {
   const c = new FuelCalculator(s);
   const [from, to] = ['2026-10-01', '2026-10-31'];
   assert.equal(c.distanceFor(byd, 'elektr', from, to), 3282);
-  assert.equal(c.distanceFor(byd, 'benzin', from, to), 4045 - 3282);
+  assert.equal(c.distanceFor(byd, 'benzin', from, to), 763);
+  assert.equal(c.totalOdometerAt(byd, to), 11474 + 28348);
+  assert.equal(c.vehicleStats(byd, from, to).distance, 4045);
   close(c.byNorm(byd, 'benzin', from, to), (763 * 6.9) / 100);
   close(c.byNorm(man, 'dizel', from, to), 2266 * 0.365 + 240.7 * 1.3);
   assert.equal(c.vehicleStats(man, from, to).workDays, 26);
@@ -125,4 +128,27 @@ test("servis eslatmalari: km va kun bo'yicha, rusum qoidasi ustun", () => {
   assert.equal(bat.noHistory, true);
   assert.equal(bat.dueDate, '2028-12-31');
   assert.equal(r[0].isDoc, true); // kechikkan birinchi
+});
+
+test("shinalar: har o'rnatish alohida, yangilari eng eskilarini almashtiradi", () => {
+  const v = V({ id: 1, model: 'Isuzu', plate: '50 263 KAA', grp: 'yukli', fuel1: 'metan', start_date: '2026-01-01', start_odometer: 100000 });
+  const s = {
+    vehicles: [v],
+    rules: [{ id: 1, part: 'Shina', km_interval: 70000, days_interval: null, model: '', active: 1 }],
+    records: [
+      { id: 1, vehicle_id: 1, date: '2026-03-01', part: 'Shina', odometer: 110000, qty: 4, prev_odometer: 60000 },
+      { id: 2, vehicle_id: 1, date: '2026-09-01', part: 'Shina', odometer: 125000, qty: 2 },
+    ],
+    readings: [{ vehicle_id: 1, date: '2026-11-10', value: 128000, meter: 1 }],
+  };
+  const r = computeReminders(s, '2026-11-13', {}).filter((e) => e.title === 'Shina');
+  // 6 ta: 2 eski (60 000 da o'rnatilgan) -> 09-01 da shu 2 tasi almashdi; qolgan: 4 ta (110 000), 2 ta (125 000)
+  assert.deepEqual(r.map((e) => [e.qty, e.installedOdo]).sort((a, b) => a[1] - b[1]), [[4, 110000], [2, 125000]]);
+  assert.equal(r.find((e) => e.qty === 4).remainingKm, 110000 + 70000 - 128000);
+
+  // birinchi yozuvda 4 ta: qolgan 2 tasi eski (oldingi ko'rsatkich bilan) alohida ko'rinadi
+  const r2 = computeReminders({ ...s, records: [s.records[0]] }, '2026-11-13', {}).filter((e) => e.title === 'Shina');
+  assert.deepEqual(r2.map((e) => [e.qty, e.installedOdo]), [[2, 60000], [4, 110000]]);
+  assert.equal(r2[0].status, 'ok');
+  assert.equal(r2[0].remainingKm, 60000 + 70000 - 128000);
 });

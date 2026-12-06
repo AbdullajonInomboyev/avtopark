@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { openDb, getSettings, setSetting, snapshot as fullSnapshot, settingDefaults, SECTIONS } from './db.js';
-import { FuelCalculator, computeReminders, rulesFor, FUELS, GROUPS, DOC_TYPES, STOCK_CATS, STOCK_UNITS, stockBalances, fuelsOf } from './calc.js';
+import { FuelCalculator, computeReminders, rulesFor, FUELS, GROUPS, DOC_TYPES, STOCK_CATS, STOCK_UNITS, stockBalances, fuelsOf, splitMeters, tireCountOf, tireBatches, isTire } from './calc.js';
 import { buildWorkbook, ReportContext, REPORT_KINDS } from './reports.js';
 import { hashPassword, checkPassword, newToken, tooManyAttempts, recordFailure, clearFailures } from './auth.js';
 import { today, isDate, monthStart, monthEnd, addDays, fromDate } from './dates.js';
@@ -130,7 +130,7 @@ export function createApp({ dataDir, publicDir }) {
     vehicles: {
       cols: { model: 's', plate: 's', year: 'i?', grp: 's', fuel1: 's', fuel2: 's?', meter: 's', ton_km_norm: 'n?', district_id: 'i?',
         department: 's?', assigned_person: 's?', working: 'b', start_date: 'd', start_odometer: 'n', start_odometer2: 'n?',
-        start_balance1: 'n?', start_balance2: 'n?', notes: 's?', archived: 'b' },
+        start_balance1: 'n?', start_balance2: 'n?', notes: 's?', archived: 'b', tire_count: 'i?' },
       check: (o) => {
         if (o.grp && !GROUPS.includes(o.grp)) throw bad('grp');
         if (o.fuel1 && !FUELS.includes(o.fuel1)) throw bad('fuel');
@@ -143,7 +143,7 @@ export function createApp({ dataDir, publicDir }) {
     fuel_norms: { cols: { vehicle_id: 'i', fuel: 's', value: 'n', valid_from: 'd' } },
     fuel_entries: { cols: { vehicle_id: 'i', date: 'd', fuel: 's', amount: 'n', cash: 'b', note: 's?' }, check: (o) => { if (o.fuel && !FUELS.includes(o.fuel)) throw bad('fuel'); } },
     service_rules: { cols: { part: 's', km_interval: 'n?', days_interval: 'i?', model: 's?', active: 'b' }, writeAdmin: true },
-    service_records: { cols: { vehicle_id: 'i', date: 'd', part: 's', odometer: 'n?', cost: 'n?', note: 's?' } },
+    service_records: { cols: { vehicle_id: 'i', date: 'd', part: 's', odometer: 'n?', cost: 'n?', note: 's?', qty: 'i?', prev_odometer: 'n?' } },
     vehicle_docs: {
       cols: { vehicle_id: 'i', type: 's', title: 's?', issued_date: 'd?', next_date: 'd', balloon_capacity: 'n?', balloon_count: 'i?', balloon_made: 's?', note: 's?' },
       check: (o) => { if (o.type && !DOC_TYPES.includes(o.type)) throw bad('type'); },
@@ -284,7 +284,7 @@ export function createApp({ dataDir, publicDir }) {
       return {
         ...v,
         district: dn.get(v.district_id) || '',
-        odometer: calc.odometerAt(v, t),
+        odometer: calc.totalOdometerAt(v, t),
         overdue: mine.filter((r) => r.status === 'overdue').length,
         soon: mine.filter((r) => r.status === 'soon').length,
       };
@@ -302,9 +302,11 @@ export function createApp({ dataDir, publicDir }) {
     const of = (list) => list.filter((x) => x.vehicle_id === id);
     res.json({
       vehicle: { ...v, district: s.districts.find((d) => d.id === v.district_id)?.name || '' },
-      odometer: calc.odometerAt(v, t),
+      odometer: calc.totalOdometerAt(v, t),
+      odometer1: calc.odometerAt(v, t),
       odometer2: v.fuel2 ? calc.odometerAt(v, t, 2) : null,
-      balances: fuelsOf(v).map((f) => ({ fuel: f, value: calc.balanceAt(v, f, t), norm: calc.normAt(v, f, t) })),
+      split: splitMeters(v),
+      balances: fuelsOf(v).filter((f) => f !== 'elektr').map((f) => ({ fuel: f, value: calc.balanceAt(v, f, t), norm: calc.normAt(v, f, t) })),
       month: calc.vehicleStats(v, ms, t),
       norms: of(s.norms),
       readings: of(s.readings).slice(-60).reverse(),
@@ -365,6 +367,23 @@ export function createApp({ dataDir, publicDir }) {
     res.json(db().prepare(`SELECT d.*, v.plate, v.model FROM vehicle_docs d JOIN vehicles v ON v.id = d.vehicle_id
       WHERE v.archived = 0 AND v.section = ? ORDER BY d.next_date`).all(req.section));
   });
+
+  // Servis yozuvi oynasi uchun: joriy ko'rsatkich va shu qism oxirgi marta qaysi ko'rsatkichda almashgani
+  app.get('/api/records/hint', auth, wrap((req, res) => {
+    const s = snapshot(req);
+    const v = s.vehicles.find((x) => x.id === Number(req.query.vehicle_id));
+    if (!v) throw new HttpError(404, 'not_found');
+    const calc = new FuelCalculator(s);
+    const d = isDate(req.query.date) ? req.query.date : today();
+    const part = String(req.query.part || '').trim().toLowerCase();
+    const last = s.records.filter((r) => r.vehicle_id === v.id && r.part.trim().toLowerCase() === part && r.date <= d && r.id !== Number(req.query.exclude || 0)).pop();
+    res.json({
+      odometer: calc.totalOdometerAt(v, d),
+      prev: last ? { date: last.date, odometer: last.odometer, qty: last.qty } : null,
+      tire_count: tireCountOf(v),
+      batches: isTire(part) ? tireBatches(v, s.records.filter((r) => r.vehicle_id === v.id && r.id !== Number(req.query.exclude || 0)), calc) : [],
+    });
+  }));
 
   app.get('/api/rules', auth, (req, res) => res.json(db().prepare('SELECT * FROM service_rules ORDER BY part, model').all()));
   app.get('/api/districts', auth, (req, res) => res.json(db().prepare('SELECT * FROM districts ORDER BY id').all()));
@@ -573,8 +592,8 @@ export function createApp({ dataDir, publicDir }) {
     const prevTo = prevSameDay < ms ? prevSameDay : addDays(ms, -1);
     let kmPrev = 0;
     for (const v of active) {
-      km += calc.odometerAt(v, t) - calc.odometerAt(v, addDays(ms, -1));
-      kmPrev += calc.odometerAt(v, prevTo) - calc.odometerAt(v, addDays(prevFrom, -1));
+      km += calc.totalOdometerAt(v, t) - calc.totalOdometerAt(v, addDays(ms, -1));
+      kmPrev += calc.totalOdometerAt(v, prevTo) - calc.totalOdometerAt(v, addDays(prevFrom, -1));
     }
     const givenByFuel = {};
     const days = [];
@@ -611,13 +630,13 @@ export function createApp({ dataDir, publicDir }) {
 
   // Servisni "bajarildi" qilish: yozuv qo'shadi, hisoblagich bugungi ko'rsatkich bo'ladi
   app.post('/api/reminders/done', auth, wrap((req, res) => {
-    const { vehicle_id, part, date, odometer, cost, note } = req.body || {};
-    const o = clean(tables.service_records, { vehicle_id, part, date: date || today(), odometer, cost, note }, false);
+    const { vehicle_id, part, date, odometer, cost, note, qty } = req.body || {};
+    const o = clean(tables.service_records, { vehicle_id, part, date: date || today(), odometer, cost, note, qty }, false);
     if (o.odometer == null) {
       const s = snapshot(req);
       const v = s.vehicles.find((x) => x.id === o.vehicle_id);
       if (!v) throw new HttpError(404, 'not_found');
-      o.odometer = new FuelCalculator(s).odometerAt(v, o.date);
+      o.odometer = new FuelCalculator(s).totalOdometerAt(v, o.date);
     }
     const id = insert('service_records', o);
     audit(req, 'create', 'service_records', id, 'done');
@@ -710,7 +729,8 @@ export function createApp({ dataDir, publicDir }) {
         const names = new Map(s.stockItems.map((i) => [i.id, i]));
         const note = lines.map((l) => `${names.get(l.item_id).name} ${l.qty} ${names.get(l.item_id).unit}`).join(', ');
         recordId = insert('service_records', {
-          vehicle_id: vehicleId, date: b.date, part: str(b.service_part), odometer: new FuelCalculator(s).odometerAt(v, b.date),
+          vehicle_id: vehicleId, date: b.date, part: str(b.service_part), odometer: new FuelCalculator(s).totalOdometerAt(v, b.date),
+          qty: isTire(b.service_part) ? Math.round(lines.reduce((a, l) => a + l.qty, 0)) || null : null,
           cost: Math.round(lines.reduce((a, l) => a + l.qty * l.price, 0)), note: `Омбордан: ${note}`.slice(0, 2000), photo: '',
         });
       }
