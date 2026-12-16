@@ -315,7 +315,7 @@ export function createApp({ dataDir, publicDir }) {
       docs: of(s.docs),
       reminders: computeReminders({ ...s, vehicles: [v] }, t, settingsCfg()),
       rules: rulesFor(v, s.rules),
-      stock: db().prepare(`SELECT d.id doc_id, d.date, d.number, d.partner, l.qty, l.price, l.serial, i.name, i.unit, i.category
+      stock: db().prepare(`SELECT d.id doc_id, d.date, d.number, d.partner, d.odometer, l.qty, l.price, l.serial, i.name, i.unit, i.category
         FROM stock_lines l JOIN stock_docs d ON d.id = l.doc_id JOIN stock_items i ON i.id = l.item_id
         WHERE d.kind = 'out' AND d.vehicle_id = ? ORDER BY d.date DESC, l.id DESC LIMIT 300`).all(id),
     });
@@ -712,16 +712,23 @@ export function createApp({ dataDir, publicDir }) {
         const now = stockBalances(s);
         const need = new Map();
         for (const l of lines) need.set(l.item_id, (need.get(l.item_id) || 0) + l.qty);
+        // Qoldiq hozirgi holat bo'yicha tekshiriladi: kirim keyinroq sana bilan kiritilgan bo'lsa ham
+        // (masalan, boshlang'ich qoldiq bugun kiritilib, chiqim o'tgan oyga yozilsa) chiqim qilinadi.
         for (const [id, q] of need) {
-          const avail = Math.min(atDate.get(id).qty, now.get(id).qty);
+          const avail = now.get(id).qty;
           if (q > avail + 1e-9) {
             const it = s.stockItems.find((i) => i.id === id);
             throw bad(`stock_short:${it.name}:${Math.max(0, avail)}`);
           }
         }
-        for (const l of lines) l.price = atDate.get(l.item_id).avgPrice;
+        for (const l of lines) l.price = atDate.get(l.item_id).avgPrice || now.get(l.item_id).avgPrice;
       }
 
+      let odometer = null;
+      if (kind === 'out' && vehicleId && b.odometer !== '' && b.odometer != null) {
+        odometer = toNum(b.odometer);
+        if (!Number.isFinite(odometer) || odometer < 0) throw bad('number:odometer');
+      }
       let recordId = null;
       if (kind === 'out' && vehicleId && str(b.service_part)) {
         const s = snapshot(req);
@@ -729,7 +736,7 @@ export function createApp({ dataDir, publicDir }) {
         const names = new Map(s.stockItems.map((i) => [i.id, i]));
         const note = lines.map((l) => `${names.get(l.item_id).name} ${l.qty} ${names.get(l.item_id).unit}`).join(', ');
         recordId = insert('service_records', {
-          vehicle_id: vehicleId, date: b.date, part: str(b.service_part), odometer: new FuelCalculator(s).totalOdometerAt(v, b.date),
+          vehicle_id: vehicleId, date: b.date, part: str(b.service_part), odometer: odometer ?? new FuelCalculator(s).totalOdometerAt(v, b.date),
           qty: isTire(b.service_part) ? Math.round(lines.reduce((a, l) => a + l.qty, 0)) || null : null,
           cost: Math.round(lines.reduce((a, l) => a + l.qty * l.price, 0)), note: `Омбордан: ${note}`.slice(0, 2000), photo: '',
         });
@@ -737,7 +744,7 @@ export function createApp({ dataDir, publicDir }) {
 
       const docId = insert('stock_docs', {
         kind, section: req.section, date: b.date, number: str(b.number, 100), partner: str(b.partner), vehicle_id: vehicleId,
-        service_record_id: recordId, note: str(b.note, 2000), created_by: req.user.id, created_at: new Date().toISOString(),
+        service_record_id: recordId, odometer, note: str(b.note, 2000), created_by: req.user.id, created_at: new Date().toISOString(),
       });
       for (const l of lines) insert('stock_lines', { doc_id: docId, ...l });
       db().exec('COMMIT');

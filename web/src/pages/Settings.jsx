@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { download, get, post, put, del, ApiError } from '../api.js';
-import { useApp } from '../App.jsx';
+import { useApp, SECTIONS } from '../App.jsx';
 import { LANGS } from '../i18n.js';
 import { GroupNormsEditor } from './GroupNorms.jsx';
 import { fmtDate } from '../format.js';
@@ -60,9 +60,9 @@ function UserModal({ item, onClose, onSaved }) {
         <Field label={t('full_name')}><Input value={f.full_name} onChange={set('full_name')} required /></Field>
         <Field label={t('password')} hint={item ? t('password_keep') : undefined}><Input type="password" value={f.password} onChange={set('password')} required={!item} autoComplete="new-password" /></Field>
         <Field label={t('role')} hint={t('role_hint')}><Select value={f.role} onChange={set('role')} options={['operator', 'admin'].map((r) => ({ value: r, label: t('role_' + r) }))} /></Field>
-        <Field label={t('section')} hint={f.section ? t('section_user_hint') : undefined}>
-          <Select value={f.section} onChange={set('section')} options={[{ value: '', label: t('sections_all') }, { value: 'tabiiy', label: t('sec_tabiiy') }, { value: 'sug', label: t('sec_sug') }]} />
-        </Field>
+        {SECTIONS.length > 1 && <Field label={t('section')} hint={f.section ? t('section_user_hint') : undefined}>
+          <Select value={f.section} onChange={set('section')} options={[{ value: '', label: t('sections_all') }, ...SECTIONS.map((k) => ({ value: k, label: t('sec_' + k) }))]} />
+        </Field>}
       </div>
       {item && <Check checked={f.active} onChange={set('active')} label={t('user_active')} />}
     </FormModal>
@@ -81,7 +81,7 @@ function Users() {
         <div className="list">
           {rows.map((u) => (
             <div key={u.id} className="list-item">
-              <div style={{ flex: 1 }}><b>{u.full_name}</b><div className="muted" style={{ fontSize: 13 }}>{u.username} · {t('role_' + u.role)} · {u.section ? t('sec_' + u.section) : t('sections_all')}</div></div>
+              <div style={{ flex: 1 }}><b>{u.full_name}</b><div className="muted" style={{ fontSize: 13 }}>{u.username} · {t('role_' + u.role)}{SECTIONS.length > 1 ? ` · ${u.section ? t('sec_' + u.section) : t('sections_all')}` : ''}</div></div>
               {!u.active && <span className="tag gray">{t('no')}</span>}
               <button type="button" className="icon-btn" onClick={() => setModal({ item: u })} aria-label={t('edit')}><Icon name="edit" size={18} /></button>
             </div>

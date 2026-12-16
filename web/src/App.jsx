@@ -7,7 +7,6 @@ import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Vehicles from './pages/Vehicles.jsx';
 import VehicleDetail from './pages/VehicleDetail.jsx';
-import Fuel from './pages/Fuel.jsx';
 import Odometer from './pages/Odometer.jsx';
 import Month from './pages/Month.jsx';
 import Service from './pages/Service.jsx';
@@ -22,7 +21,6 @@ export const useApp = () => useContext(AppCtx);
 const NAV = [
   ['/', 'home', 'nav_home'],
   ['/texnikalar', 'truck', 'nav_vehicles'],
-  ['/yoqilgi', 'fuel', 'nav_fuel'],
   ['/spidometr', 'gauge', 'nav_odometer'],
   ['/oy-yakuni', 'calendar', 'nav_month'],
   ['/servis', 'wrench', 'nav_service'],
@@ -31,10 +29,12 @@ const NAV = [
   ['/hisobotlar', 'table', 'nav_reports'],
   ['/sozlamalar', 'gear', 'nav_settings'],
 ];
-const BOTTOM = ['/', '/texnikalar', '/yoqilgi', '/servis', '/hisobotlar'];
+const BOTTOM = ['/', '/texnikalar', '/servis', '/ombor', '/hisobotlar'];
 
-const SECTIONS = ['tabiiy', 'sug'];
-const sectionsOf = (u) => (u?.section ? [u.section] : SECTIONS);
+// Faol bo'limlar. Tabiiy gaz bo'limi hozircha yashirilgan (ma'lumotlari serverda saqlanib qoladi);
+// qayta yoqish uchun ro'yxatga 'tabiiy' ni qo'shish kifoya.
+export const SECTIONS = ['sug'];
+const sectionsOf = (u) => (u?.section && SECTIONS.includes(u.section) ? [u.section] : SECTIONS);
 
 /// Kirgandan keyin bo'lim tanlash: tabiiy gaz yoki suyuq gaz
 function SectionPicker({ allowed, onPick, onLogout }) {
@@ -121,7 +121,7 @@ function Shell() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/texnikalar" element={<Vehicles />} />
           <Route path="/texnikalar/:id" element={<VehicleDetail />} />
-          <Route path="/yoqilgi" element={<Fuel />} />
+          <Route path="/yoqilgi" element={<Navigate to="/texnikalar" replace />} />
           <Route path="/spidometr" element={<Odometer />} />
           <Route path="/oy-yakuni" element={<Month />} />
           <Route path="/servis" element={<Service />} />

@@ -251,6 +251,13 @@ export function openDb(file) {
     db.exec('PRAGMA user_version = 5');
     db.exec('COMMIT');
   }
+  // 6-versiya: ombordan chiqimda texnikaning km (spidometr) ko'rsatkichi.
+  if (v < 6) {
+    db.exec('BEGIN');
+    db.exec('ALTER TABLE stock_docs ADD COLUMN odometer REAL');
+    db.exec('PRAGMA user_version = 6');
+    db.exec('COMMIT');
+  }
   return db;
 }
 

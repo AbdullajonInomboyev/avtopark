@@ -51,7 +51,7 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
   const { t, meta } = useApp();
   const isIn = kind === 'in';
   const items = useLoad(() => get('/api/stock/items'), []);
-  const [f, setF] = useState({ date: meta.today, number: '', partner: '', vehicle_id: vehicleId ? String(vehicleId) : '', service_part: '', note: '' });
+  const [f, setF] = useState({ date: meta.today, number: '', partner: '', vehicle_id: vehicleId ? String(vehicleId) : '', service_part: '', odometer: '', note: '' });
   const [lines, setLines] = useState([emptyLine()]);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const list = items.data || [];
@@ -75,6 +75,15 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
     if (!partTouched && f.vehicle_id) setF((s) => (s.service_part === suggested ? s : { ...s, service_part: suggested }));
   }, [suggested, partTouched, f.vehicle_id]);
 
+  // Texnika tanlanganda km maydoniga uning joriy spidometr ko'rsatkichi qo'yiladi (o'zgartirish mumkin)
+  const [odoTouched, setOdoTouched] = useState(false);
+  useEffect(() => {
+    if (isIn || !f.vehicle_id || odoTouched) return;
+    let live = true;
+    get(`/api/vehicles/${f.vehicle_id}`).then((d) => { if (live) setF((s) => ({ ...s, odometer: d.odometer ? String(Math.round(d.odometer)) : '' })); }).catch(() => {});
+    return () => { live = false; };
+  }, [f.vehicle_id, isIn, odoTouched]);
+
   const setLine = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const onName = (i, name) => {
     const it = byName.get(norm(name));
@@ -88,10 +97,13 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
   const save = async () => {
     const used = lines.filter((l) => l.name.trim() || l.item_id || l.qty);
     if (!used.length) throw t('e_no_lines');
+    const odo = !isIn && f.vehicle_id ? parseNum(f.odometer) : null;
+    if (Number.isNaN(odo) || (odo != null && odo < 0)) throw `${t('e_number')}: ${t('km_at_issue')}`;
     const body = {
       kind, date: f.date, number: f.number, partner: f.partner, note: f.note,
       vehicle_id: !isIn && f.vehicle_id ? Number(f.vehicle_id) : null,
       service_part: !isIn && f.vehicle_id ? f.service_part : '',
+      odometer: odo,
       lines: used.map((l) => {
         const q = parseNum(l.qty);
         if (q === null || Number.isNaN(q) || q <= 0) throw `${t('e_number')}: ${t('qty')}`;
@@ -117,9 +129,14 @@ export function StockDocModal({ kind, vehicleId, onClose, onSaved }) {
         <Field label={t('date')}><Input type="date" value={f.date} onChange={set('date')} required /></Field>
         <Field label={t('doc_number')}><Input value={f.number} onChange={set('number')} /></Field>
         <Field label={isIn ? t('supplier') : t('receiver')}><Input value={f.partner} onChange={set('partner')} /></Field>
-        {!isIn && <Field label={t('vehicle_opt')}><VehicleSelect vehicles={meta.vehicles} value={f.vehicle_id} onChange={set('vehicle_id')} /></Field>}
+        {!isIn && <Field label={t('vehicle_opt')}><VehicleSelect vehicles={meta.vehicles} value={f.vehicle_id} onChange={(v) => { setOdoTouched(false); set('vehicle_id')(v); }} /></Field>}
         {!isIn && f.vehicle_id && (
-          <Field label={t('service_part_opt')} hint={t('service_part_hint')} className="span2">
+          <Field label={t('km_at_issue')} hint={t('km_at_issue_hint')}>
+            <NumInput value={f.odometer} onChange={(v) => { setOdoTouched(true); set('odometer')(v); }} />
+          </Field>
+        )}
+        {!isIn && f.vehicle_id && (
+          <Field label={t('service_part_opt')} hint={t('service_part_hint')}>
             <Select value={f.service_part} onChange={(x) => { setPartTouched(true); set('service_part')(x); }} placeholder={t('no')} options={parts.map((p) => ({ value: p, label: p }))} />
           </Field>
         )}
@@ -266,6 +283,7 @@ function JournalTab({ filter, setFilter, reloadKey, onChanged }) {
                 </td>
                 <td className="hide-mobile">
                   {d.vehicle_id && <Link to={`/texnikalar/${d.vehicle_id}`} className="strong">{d.plate}</Link>}
+                  {d.odometer != null && <div className="muted" style={{ fontSize: 12 }}>{fmtNum(d.odometer, 0)} km</div>}
                   {d.partner && <div>{d.partner}</div>}
                   {d.note && <div className="muted" style={{ fontSize: 12 }}>{d.note}</div>}
                   {d.service_record_id && <div className="muted" style={{ fontSize: 12 }}>{t('nav_service')} ✓</div>}
