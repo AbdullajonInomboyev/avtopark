@@ -134,9 +134,8 @@ test('omborxona: kirim, chiqim, qoldiq, servis yozuvi, hisobot', async () => {
   const akk = items.find((i) => i.name === 'Akkumulyator 190A');
   assert.equal(akk.qty, 2);
 
-  // Qoldiqdan ko'p chiqim bo'lmaydi; kirimdan oldingi sanaga ham bo'lmaydi
+  // Qoldiqdan ko'p chiqim bo'lmaydi
   await assert.rejects(api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-05', lines: [{ item_id: oil, qty: 31 }] }), (e) => e.message.startsWith('stock_short'));
-  await assert.rejects(api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-01', lines: [{ item_id: oil, qty: 1 }] }), (e) => e.message.startsWith('stock_short'));
 
   // Texnikaga chiqim + servis yozuvi
   const out = await api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-10', vehicle_id: vid, partner: 'Haydovchi Aliyev', service_part: 'Motor moyi va filtri', lines: [{ item_id: oil, qty: 8 }] });
@@ -149,6 +148,17 @@ test('omborxona: kirim, chiqim, qoldiq, servis yozuvi, hisobot', async () => {
   const rec = det.records.find((r) => r.id === out.service_record_id);
   assert.equal(rec.cost, 256000);
   assert.equal(rec.odometer, 5000);
+
+  // Kirim keyinroq sana bilan kiritilgan bo'lsa ham oldingi sanaga chiqim qilinadi (hozirgi qoldiq yetarli);
+  // qo'lda kiritilgan km servis yozuviga va chiqim hujjatiga yoziladi
+  const early = await api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-01', vehicle_id: vid, odometer: '4 900', service_part: 'Motor moyi va filtri', lines: [{ item_id: oil, qty: 1 }] });
+  const det2 = await api('GET', `/api/vehicles/${vid}`);
+  const rec2 = det2.records.find((r) => r.id === early.service_record_id);
+  assert.equal(rec2.odometer, 4900);
+  assert.equal(rec2.cost, 32000);
+  assert.equal(det2.stock.find((x) => x.doc_id === early.id).odometer, 4900);
+  await assert.rejects(api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-12', vehicle_id: vid, odometer: 'abc', lines: [{ item_id: oil, qty: 1 }] }));
+  await api('DELETE', `/api/stock/docs/${early.id}`);
 
   // Ishlatilgan kirimni o'chirib bo'lmaydi; chiqimni o'chirsa servis yozuvi ham o'chadi
   await api('POST', '/api/stock/docs', { kind: 'out', date: '2026-10-11', vehicle_id: vid, lines: [{ item_id: akk.id, qty: 1, serial: 'AK-1' }] });

@@ -245,6 +245,8 @@ const S = {
   new_record: ['Servis yozuvi', 'Запись сервиса'],
   part: ['Qism / ish turi', 'Узел / вид работ'],
   odometer: ['Spidometr', 'Спидометр'],
+  km_at_issue: ["Spidometr (km)", 'Спидометр (км)'],
+  km_at_issue_hint: ["Berilgan kundagi ko'rsatkich; servis yozuviga shu km yoziladi", 'Показание на день выдачи; записывается в сервис'],
   cost: ['Narxi, so\'m', 'Стоимость, сум'],
   photo: ['Rasm (chek yoki eski qism)', 'Фото (чек или старая деталь)'],
   photo_view: ["Rasmni ko'rish", 'Открыть фото'],

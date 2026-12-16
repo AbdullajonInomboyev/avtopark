@@ -166,7 +166,7 @@ export default function VehicleDetail() {
           </div>
 
           <div className="kpis">
-            <div className="kpi"><span className="label">{t('current_odometer')}</span><span className="value">{fmtNum(d.odometer, 0)}</span><span className="sub">{unit}{d.split ? ` · ${t('fs_' + v.fuel1)}: ${fmtNum(d.odometer1, 0)} · ${t('fs_' + v.fuel2)}: ${fmtNum(d.odometer2, 0)}` : d.odometer2 != null ? ` · ${t('value2')}: ${fmtNum(d.odometer2, 0)}` : ''}</span></div>
+            <div className="kpi"><span className="label">{t('current_odometer')}</span><span className="value">{fmtNum(d.odometer, 0)}</span><span className="sub">{unit}{d.split ? ` · ${t('fs_' + v.fuel1)}: ${fmtNum(d.odometer1, 0)} · ${t('fs_' + v.fuel2)}: ${fmtNum(d.odometer2, 0)}` : d.odometer2 != null ? ` · ${t('fs_' + v.fuel2)}: ${fmtNum(d.odometer2, 0)}` : ''}</span></div>
             <div className="kpi"><span className="label">{t('this_month_km')}</span><span className="value">{fmtNum(d.month.distance, 0)}</span><span className="sub">{unit}</span></div>
             {d.balances.map((b) => (
               <div key={b.fuel} className="kpi"><span className="label">{t('balance_now')}: {t('fs_' + b.fuel)}</span><span className="value"><Amount v={b.value} fuel={b.fuel} /></span><span className="sub">{t('norm')}: {fmtNum(b.norm, 3)}</span></div>
@@ -255,15 +255,16 @@ export default function VehicleDetail() {
 
           {tab === 'stock' && (
             <div className="table-wrap"><table className="t">
-              <thead><tr><th>{t('date')}</th><th>{t('stock_item')}</th><th className="num">{t('qty')}</th><th className="num">{t('sum')}</th><th className="hide-mobile">{t('receiver')}</th></tr></thead>
+              <thead><tr><th>{t('date')}</th><th>{t('stock_item')}</th><th className="num">{t('qty')}</th><th className="num">{t('sum')}</th><th className="num hide-mobile">km</th><th className="hide-mobile">{t('receiver')}</th></tr></thead>
               <tbody>
-                {d.stock.length === 0 && <tr><td colSpan={5} className="empty">{t('nothing')}</td></tr>}
+                {d.stock.length === 0 && <tr><td colSpan={6} className="empty">{t('nothing')}</td></tr>}
                 {d.stock.map((r, i) => (
                   <tr key={i}>
                     <td className="nowrap">{fmtDate(r.date)}</td>
                     <td>{r.name}{r.serial && <span className="muted"> · {r.serial}</span>}</td>
                     <td className="num strong">{fmtNum(r.qty, 2)} {t('u_' + r.unit)}</td>
                     <td className="num">{fmtNum(r.qty * r.price, 0)}</td>
+                    <td className="num hide-mobile">{r.odometer != null ? fmtNum(r.odometer, 0) : ''}</td>
                     <td className="hide-mobile muted">{r.partner}</td>
                   </tr>
                 ))}
